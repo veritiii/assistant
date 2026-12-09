@@ -123,7 +123,7 @@ class AgentLoop(
 Ты управляешь телефоном Android по поручению пользователя.
 Тебе дают задачу, список уже сделанных действий и элементы текущего экрана с номерами в квадратных скобках.
 Ответь ровно одним JSON-объектом без пояснений. Допустимые действия:
-{"action":"open_app","app":"название приложения"}
+{"action":"open_app","app":"название приложения как его видит пользователь (YouTube, Telegram), не package name. Не открывай сам ассистент."}
 {"action":"tap","index":3}
 {"action":"tap_text","text":"текст на экране"}
 {"action":"type","text":"текст"}
@@ -171,6 +171,9 @@ class AssistantService : AccessibilityService() {
     fun describeScreen(): String {
         elements.clear()
         val root = rootInActiveWindow ?: return "экран недоступен"
+        if (root.packageName?.toString() == packageName) {
+            return "Открыт экран самого ассистента. Не нажимай его кнопки. Выполни задачу через open_app."
+        }
         collect(root)
         val lines = elements.take(MAX_ELEMENTS).mapIndexed { i, e ->
             val kind = when {
@@ -271,14 +274,30 @@ class AssistantService : AccessibilityService() {
     }
 
     private fun openApp(name: String): String {
-        val q = name.trim().lowercase()
-        if (q.isEmpty()) return "не указано имя приложения"
+        val aliases = mapOf(
+            "тг" to "telegram", "телеграм" to "telegram", "телеграмм" to "telegram",
+            "вк" to "vk", "вконтакте" to "vk",
+            "ютуб" to "youtube",
+            "инста" to "instagram", "инстаграм" to "instagram",
+            "вотсап" to "whatsapp", "вацап" to "whatsapp",
+            "тт" to "tiktok", "тикток" to "tiktok",
+            "озон" to "ozon",
+            "вб" to "wildberries", "вайлдберриз" to "wildberries"
+        )
+        val raw = name.trim().lowercase()
+        if (raw.isEmpty()) return "не указано имя приложения"
+        if (raw == packageName || raw.contains("assistant") || raw.contains("ассистент")) {
+            return "это сам ассистент, открывать его не нужно"
+        }
+        val q = aliases[raw] ?: raw
         val pm = packageManager
         val launchers = pm.queryIntentActivities(
             Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0
         )
         val info = launchers.firstOrNull { it.loadLabel(pm).toString().lowercase() == q }
+            ?: launchers.firstOrNull { it.activityInfo.packageName.lowercase() == q }
             ?: launchers.firstOrNull { it.loadLabel(pm).toString().lowercase().contains(q) }
+            ?: launchers.firstOrNull { it.activityInfo.packageName.lowercase().contains(q) }
             ?: return "приложение не найдено: $name"
         val intent = pm.getLaunchIntentForPackage(info.activityInfo.packageName)
             ?: return "нельзя открыть: $name"
