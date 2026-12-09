@@ -1,6 +1,10 @@
 package com.example.assistant
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.widget.Button
@@ -29,6 +33,26 @@ class MainActivity : AppCompatActivity() {
             stopRequested = true
             log("Стоп запрошен.")
         }
+        findViewById<Button>(R.id.rabbit).setOnClickListener { showRabbit() }
+    }
+
+    private fun showRabbit() {
+        if (!Settings.canDrawOverlays(this)) {
+            log("Разрешите «Поверх других приложений» для Ассистента и нажмите кнопку снова.")
+            startActivity(
+                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
+            )
+            return
+        }
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+        }
+        val intent = Intent(this, FloatingService::class.java)
+        if (Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
+        log("Кролик на экране: перетаскивайте его, нажмите для задачи.")
+        moveTaskToBack(true)
     }
 
     private fun startTask(task: String): Boolean {
