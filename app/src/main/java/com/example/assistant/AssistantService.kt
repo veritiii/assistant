@@ -20,7 +20,7 @@ object LlmClient {
         val body = JSONObject()
             .put("messages", messages)
             .put("temperature", 0.1)
-            .put("max_tokens", 200)
+            .put("max_tokens", 120)
             .toString()
 
         val conn = URL(ENDPOINT).openConnection() as HttpURLConnection
@@ -64,10 +64,16 @@ class AgentLoop(
                 return
             }
 
+            val quick = Regex("^открой\\s+(\\S+)$", RegexOption.IGNORE_CASE).find(task.trim())
+            if (quick != null) {
+                val res = service.openApp(quick.groupValues[1])
+                if (res.startsWith("открыл")) { log("Готово: $res"); return }
+            }
+
             val screen = service.describeScreen()
             val userText = buildString {
                 appendLine("Задача: $task")
-                appendLine("Уже сделано: ${if (history.isEmpty()) "ничего" else history.takeLast(8).joinToString("; ")}")
+                appendLine("Уже сделано: ${if (history.isEmpty()) "ничего" else history.takeLast(4).joinToString("; ")}")
                 appendLine("Результат последнего действия: $lastResult")
                 appendLine()
                 append("Экран:\n$screen")
@@ -100,7 +106,7 @@ class AgentLoop(
             lastResult = service.execute(action)
             log("  → $lastResult")
             history.add(action.toString())
-            Thread.sleep(1500)
+            Thread.sleep(500)
         }
         log("Достигнут лимит шагов ($MAX_STEPS).")
     }
@@ -123,19 +129,32 @@ class AgentLoop(
 Ты управляешь телефоном Android по поручению пользователя.
 Тебе дают задачу, список уже сделанных действий и элементы текущего экрана с номерами в квадратных скобках.
 Ответь ровно одним JSON-объектом без пояснений. Допустимые действия:
-{"action":"open_app","app":"название приложения как его видит пользователь (YouTube, Telegram), не package name. Не открывай сам ассистент."}
+{"action":"open_app","app":"название как у пользователя (YouTube, Telegram), не package name. Не открывай сам ассистент."}
 {"action":"tap","index":3}
 {"action":"tap_text","text":"текст на экране"}
 {"action":"type","text":"текст"}
+{"action":"enter"}
 {"action":"swipe","direction":"up"}
 {"action":"back"}
 {"action":"home"}
 {"action":"recents"}
 {"action":"wait"}
-{"action":"done","answer":"короткий итог для пользователя"}
-Направления swipe: up, down, left, right. Используй только номера, которые есть в списке экрана.
-Чтобы ввести текст, сначала нажми на поле ввода, затем вызови type.
-Когда задача выполнена, верни done.
+{"action":"done","answer":"короткий итог"}
+
+Как искать:
+1. Открой приложение через open_app.
+2. Сделай wait, чтобы экран загрузился.
+3. Найди поле поиска или лупу и нажми (tap_text "Поиск" или tap по номеру).
+4. Введи запрос через type.
+5. Нажми enter.
+6. Сделай wait и открой первый подходящий результат через tap.
+
+Правила:
+- После каждого действия смотри новый экран. Не повторяй одно и то же действие дважды.
+- Не нажимай рекламу, баннеры, подписки и оплату.
+- Для чата: открой список чатов и нажми на первый чат, а не на «Поиск».
+- Если не получилось, попробуй другой элемент.
+- Когда задача выполнена, верни done.
 """.trimIndent()
     }
 }
@@ -215,14 +234,19 @@ class AssistantService : AccessibilityService() {
         "tap_text" -> {
             val q = action.optString("text").trim().lowercase()
             if (q.isEmpty()) "пустой текст"
-            else tapElement(elements.firstOrNull { it.label.lowercase().contains(q) }, "текст '$q'")
+            else {
+                val matches = elements.filter { it.label.lowercase().contains(q) }
+                val el = matches.firstOrNull { it.clickable } ?: matches.firstOrNull()
+                tapElement(el, "текст '$q'")
+            }
         }
         "type" -> typeText(action.optString("text"))
+        "enter" -> pressEnter()
         "swipe" -> swipe(action.optString("direction"))
         "back" -> { performGlobalAction(GLOBAL_ACTION_BACK); "назад" }
         "home" -> { performGlobalAction(GLOBAL_ACTION_HOME); "домой" }
         "recents" -> { performGlobalAction(GLOBAL_ACTION_RECENTS); "недавние" }
-        "wait" -> "ждал"
+        "wait" -> { Thread.sleep(1200); "подождал" }
         else -> "неизвестное действие"
     }
 
@@ -273,7 +297,15 @@ class AssistantService : AccessibilityService() {
         }
     }
 
-    private fun openApp(name: String): String {
+    private fun pressEnter(): String {
+        val node = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+            ?: return "нет активного поля ввода"
+        return if (android.os.Build.VERSION.SDK_INT >= 30 &&
+            node.performAction(AccessibilityNodeInfo.ACTION_IME_ENTER)
+        ) "нажал кнопку поиска" else "не удалось нажать поиск"
+    }
+
+    fun openApp(name: String): String {
         val aliases = mapOf(
             "тг" to "telegram", "телеграм" to "telegram", "телеграмм" to "telegram",
             "вк" to "vk", "вконтакте" to "vk",
