@@ -74,3 +74,4 @@ class MainActivity : AppCompatActivity() {
         runOnUiThread { logView.append("\n$msg") }
     }
 }
+ 
