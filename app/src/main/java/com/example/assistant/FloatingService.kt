@@ -113,9 +113,10 @@ class FloatingService : Service() {
             toast("Включите сервис доступа «Ассистент» в специальных возможностях")
             return
         }
-        toast("Задача: $task")
         Thread {
-            AgentLoop(task, { msg -> toast(msg) }, { false }).run()
+            var last = "Готово"
+            AgentLoop(task, { msg -> last = msg }, { false }).run()
+            ui.post { Toast.makeText(this@FloatingService, last, Toast.LENGTH_LONG).show() }
         }.start()
     }
 
