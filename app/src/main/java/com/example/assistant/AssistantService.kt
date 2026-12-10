@@ -297,13 +297,21 @@ class AssistantService : AccessibilityService() {
         }
     }
 
-    private fun pressEnter(): String {
-        val node = rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-            ?: return "нет активного поля ввода"
-        return if (android.os.Build.VERSION.SDK_INT >= 30 &&
-            node.performAction(AccessibilityNodeInfo.ACTION_IME_ENTER)
-        ) "нажал кнопку поиска" else "не удалось нажать поиск"
+        private fun pressEnter(): String {
+        val root = rootInActiveWindow ?: return "экран недоступен"
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            val action = AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id
+            val node = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+            if (node != null && node.performAction(action)) return "нажал кнопку поиска"
+        }
+        val searchBtn = elements.firstOrNull {
+            val l = it.label.lowercase()
+            it.clickable && (l.contains("поиск") || l.contains("search") || l.contains("найти"))
+        }
+        if (searchBtn != null) return tapElement(searchBtn, "поиск")
+        return "не удалось нажать поиск"
     }
+
 
     fun openApp(name: String): String {
         val aliases = mapOf(
