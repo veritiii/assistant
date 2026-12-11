@@ -14,7 +14,8 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 object LlmClient {
-    private const val ENDPOINT = "http://127.0.0.1:8080/v1/chat/completions"
+    private const val ENDPOINT = "http://192.155.98.186:8080/v1/chat/completions"
+    private const val API_KEY = "мойсекрет123"
 
     fun chat(messages: JSONArray): String {
         val body = JSONObject()
@@ -27,6 +28,9 @@ object LlmClient {
         try {
             conn.requestMethod = "POST"
             conn.setRequestProperty("Content-Type", "application/json")
+            if (API_KEY.isNotEmpty()) {
+                conn.setRequestProperty("Authorization", "Bearer $API_KEY")
+            }
             conn.doOutput = true
             conn.connectTimeout = 10_000
             conn.readTimeout = 300_000
@@ -86,7 +90,7 @@ class AgentLoop(
             val reply = try {
                 LlmClient.chat(messages)
             } catch (e: Exception) {
-                log("Ошибка модели: ${e.message}. Проверьте, что llama-server запущен в Termux.")
+                log("Ошибка модели: ${e.message}. Проверьте, что llama-server запущен.")
                 return
             }
 
@@ -297,7 +301,7 @@ class AssistantService : AccessibilityService() {
         }
     }
 
-        private fun pressEnter(): String {
+    private fun pressEnter(): String {
         val root = rootInActiveWindow ?: return "экран недоступен"
         if (android.os.Build.VERSION.SDK_INT >= 30) {
             val action = AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id
@@ -311,7 +315,6 @@ class AssistantService : AccessibilityService() {
         if (searchBtn != null) return tapElement(searchBtn, "поиск")
         return "не удалось нажать поиск"
     }
-
 
     fun openApp(name: String): String {
         val aliases = mapOf(
